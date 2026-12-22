@@ -118,7 +118,7 @@ public final class McpServerApp {
         projectDiffJobs = new ProjectDiffJobs(McpServerConfig.WORKSPACE_DIR.resolve("project-diff"));
         catalogs = ToolCatalogAssembler.buildAll(McpServerConfig.WORKSPACE_DIR.resolve("images"), McpServerConfig.WORKSPACE_DIR, McpServerConfig.DOCUMENT_CACHE_DIR, projectDiffJobs);
         mcpToolScriptTools = new McpToolScriptProviderFactory().createToolProviders(scriptCatalog(catalogs), manifest, new AstahMcpToolScriptHost());
-        ToolManifestValidator.verify(manifest, catalogs.values(), mcpToolScriptTools.names(), AstahProToolFactory.isRunningInsideAstahGui());
+        ToolManifestValidator.verify(manifest, catalogs.values(), mcpToolScriptTools.names(), AstahProToolFactory.isRunningInsideAstahGui() && !AstahProToolFactory.editionToolsSkipped());
     }
     
     // The profiles this server starts, in start order

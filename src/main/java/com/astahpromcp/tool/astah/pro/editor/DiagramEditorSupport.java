@@ -1,7 +1,6 @@
 package com.astahpromcp.tool.astah.pro.editor;
 
 import com.change_vision.jude.api.inf.editor.*;
-import com.change_vision.jude.api.inf.exception.InvalidUsingException;
 import com.change_vision.jude.api.inf.model.*;
 import com.change_vision.jude.api.inf.project.ProjectAccessor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,22 +40,33 @@ public class DiagramEditorSupport {
     
     private final List<DiagramEditor> diagramEditors;
     
+    @FunctionalInterface
+    private interface EditorGetter {
+        DiagramEditor get() throws Exception;
+    }
+    
     public DiagramEditorSupport(ProjectAccessor projectAccessor) {
-        try {
-            this.diagramEditors = List.of(
-                projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getClassDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getCompositeStructureDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getERDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getMindmapEditor(),
-                projectAccessor.getDiagramEditorFactory().getRequirementDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor(),
-                projectAccessor.getDiagramEditorFactory().getUseCaseDiagramEditor());
-            
-        } catch (InvalidUsingException e) {
-            throw new RuntimeException(e);
+        IDiagramEditorFactory f = projectAccessor.getDiagramEditorFactory();
+        // An editor missing in this Astah edition (e.g. Astah UML) is left out instead of failing every tool.
+        List<EditorGetter> getters = List.of(
+                f::getActivityDiagramEditor,
+                f::getClassDiagramEditor,
+                f::getCompositeStructureDiagramEditor,
+                f::getERDiagramEditor,
+                f::getMindmapEditor,
+                f::getRequirementDiagramEditor,
+                f::getSequenceDiagramEditor,
+                f::getStateMachineDiagramEditor,
+                f::getUseCaseDiagramEditor);
+        List<DiagramEditor> editors = new java.util.ArrayList<>();
+        for (EditorGetter getter : getters) {
+            try {
+                editors.add(getter.get());
+            } catch (Exception e) {
+                log.warn("Diagram editor unavailable in this edition: {}", e.getMessage());
+            }
         }
+        this.diagramEditors = List.copyOf(editors);
     }
     
     public DiagramEditor getCorrespondingDiagramEditor(IDiagram diagram) {

@@ -19,6 +19,7 @@ import com.astahpromcp.tool.astah.pro.project.*;
 import com.astahpromcp.tool.astah.pro.view.*;
 import com.change_vision.jude.api.inf.AstahAPI;
 import com.change_vision.jude.api.inf.editor.*;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.exception.InvalidUsingException;
 import com.change_vision.jude.api.inf.project.ProjectAccessor;
 import com.change_vision.jude.api.inf.view.*;
@@ -50,6 +51,29 @@ public class AstahProToolFactory {
         }
     }
     
+    // Set when an editor is missing in this Astah edition (e.g. Astah UML), so its tools are not built.
+    private static volatile boolean editionToolsSkipped = false;
+    
+    public static boolean editionToolsSkipped() {
+        return editionToolsSkipped;
+    }
+    
+    @FunctionalInterface
+    private interface EditorGetter<T> {
+        T get() throws Exception;
+    }
+    
+    // An editor the running edition does not have gives null instead of stopping every tool.
+    private static <T> T optional(String what, EditorGetter<T> getter) throws Exception {
+        try {
+            return getter.get();
+        } catch (InvalidUsingException | InvalidEditingException e) {
+            editionToolsSkipped = true;
+            log.warn("Skipping {} tools: {}", what, e.getMessage());
+            return null;
+        }
+    }
+    
     // Create the tool providers without the Astah API lock.
     public List<ToolProvider> createRawToolProviders() {
         return createRawToolProviders(DiagramThumbnails.INCLUDE);
@@ -67,14 +91,14 @@ public class AstahProToolFactory {
             SequenceDiagramEditor sequenceDiagramEditor = diagramEditorFactory.getSequenceDiagramEditor();
             ActivityDiagramEditor activityDiagramEditor = diagramEditorFactory.getActivityDiagramEditor();
             StateMachineDiagramEditor stateMachineDiagramEditor = diagramEditorFactory.getStateMachineDiagramEditor();
-            RequirementDiagramEditor requirementDiagramEditor = diagramEditorFactory.getRequirementDiagramEditor();
+            RequirementDiagramEditor requirementDiagramEditor = optional("requirement diagram", diagramEditorFactory::getRequirementDiagramEditor);
             UseCaseDiagramEditor useCaseDiagramEditor = diagramEditorFactory.getUseCaseDiagramEditor();
-            CompositeStructureDiagramEditor compositeStructureDiagramEditor = diagramEditorFactory.getCompositeStructureDiagramEditor();
-            CompositeStructureModelEditor compositeStructureModelEditor = modelEditorFactory.getCompositeStructureModelEditor();
+            CompositeStructureDiagramEditor compositeStructureDiagramEditor = optional("composite structure diagram", diagramEditorFactory::getCompositeStructureDiagramEditor);
+            CompositeStructureModelEditor compositeStructureModelEditor = optional("composite structure model", modelEditorFactory::getCompositeStructureModelEditor);
             UseCaseModelEditor useCaseModelEditor = modelEditorFactory.getUseCaseModelEditor();
-            ERModelEditor erModelEditor = modelEditorFactory.getERModelEditor();
-            ERDiagramEditor erDiagramEditor = diagramEditorFactory.getERDiagramEditor();
-            MindmapEditor mindmapEditor = diagramEditorFactory.getMindmapEditor();
+            ERModelEditor erModelEditor = optional("ER model", modelEditorFactory::getERModelEditor);
+            ERDiagramEditor erDiagramEditor = optional("ER diagram", diagramEditorFactory::getERDiagramEditor);
+            MindmapEditor mindmapEditor = optional("mind map", diagramEditorFactory::getMindmapEditor);
             AstahProToolSupport astahProToolSupport = new AstahProToolSupport(projectAccessor);
             DiagramEditorSupport diagramEditorSupport = new DiagramEditorSupport(projectAccessor);
             ImageConvertSupport imageConvertSupport = new ImageConvertSupport();
@@ -185,38 +209,46 @@ public class AstahProToolFactory {
             providers.add(new ExtendTool(projectAccessor, transactionSupport, astahProToolSupport));
             
             // Requirement diagram tools
-            providers.add(new RequirementDiagramEditorTool(projectAccessor, transactionSupport, requirementDiagramEditor, astahProToolSupport));
-            providers.add(new RequirementTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new TestCaseTool(projectAccessor, transactionSupport, astahProToolSupport));
+            if (requirementDiagramEditor != null) {
+                providers.add(new RequirementDiagramEditorTool(projectAccessor, transactionSupport, requirementDiagramEditor, astahProToolSupport));
+                providers.add(new RequirementTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new TestCaseTool(projectAccessor, transactionSupport, astahProToolSupport));
+            }
             
             // Communication diagram tools
             providers.add(new CommunicationDiagramTool(projectAccessor, transactionSupport, astahProToolSupport));
             providers.add(new LifelineLinkTool(projectAccessor, transactionSupport, astahProToolSupport));
             
             // Composite structure diagram tools
-            providers.add(new CompositeStructureDiagramEditorTool(projectAccessor, transactionSupport, compositeStructureDiagramEditor, astahProToolSupport, imageCaptureSupport));
-            providers.add(new CompositeStructureModelEditorTool(compositeStructureModelEditor, projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ConnectorTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new PortTool(projectAccessor, transactionSupport, astahProToolSupport));
+            if (compositeStructureDiagramEditor != null && compositeStructureModelEditor != null) {
+                providers.add(new CompositeStructureDiagramEditorTool(projectAccessor, transactionSupport, compositeStructureDiagramEditor, astahProToolSupport, imageCaptureSupport));
+                providers.add(new CompositeStructureModelEditorTool(compositeStructureModelEditor, projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ConnectorTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new PortTool(projectAccessor, transactionSupport, astahProToolSupport));
+            }
             
             // ER diagram tools
-            providers.add(new ERModelEditorTool(erModelEditor, basicModelEditor, projectAccessor, transactionSupport, astahProToolSupport, systemPropertySupport));
-            providers.add(new ERDiagramEditorTool(projectAccessor, transactionSupport, erDiagramEditor, astahProToolSupport, imageCaptureSupport));
-            providers.add(new ERDiagramTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERDomainTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERModelTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERSchemaTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERPackageTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new EREntityTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERAttributeTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERDatatypeTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERIndexTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERRelationshipTool(projectAccessor, transactionSupport, astahProToolSupport));
-            providers.add(new ERSubtypeRelationshipTool(projectAccessor, transactionSupport, astahProToolSupport));
+            if (erModelEditor != null && erDiagramEditor != null) {
+                providers.add(new ERModelEditorTool(erModelEditor, basicModelEditor, projectAccessor, transactionSupport, astahProToolSupport, systemPropertySupport));
+                providers.add(new ERDiagramEditorTool(projectAccessor, transactionSupport, erDiagramEditor, astahProToolSupport, imageCaptureSupport));
+                providers.add(new ERDiagramTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERDomainTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERModelTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERSchemaTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERPackageTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new EREntityTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERAttributeTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERDatatypeTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERIndexTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERRelationshipTool(projectAccessor, transactionSupport, astahProToolSupport));
+                providers.add(new ERSubtypeRelationshipTool(projectAccessor, transactionSupport, astahProToolSupport));
+            }
             
             // Mind map diagram tools
-            providers.add(new MindmapEditorTool(projectAccessor, transactionSupport, mindmapEditor, astahProToolSupport, imageConvertSupport, imageCaptureSupport));
-            providers.add(new MindMapDiagramTool(projectAccessor, transactionSupport, astahProToolSupport));
+            if (mindmapEditor != null) {
+                providers.add(new MindmapEditorTool(projectAccessor, transactionSupport, mindmapEditor, astahProToolSupport, imageConvertSupport, imageCaptureSupport));
+                providers.add(new MindMapDiagramTool(projectAccessor, transactionSupport, astahProToolSupport));
+            }
             
             // Astah API script tools
             providers.add(new AstahApiScriptExampleTool());
